@@ -4,6 +4,15 @@ const tools = require('../lib/tools');
 const unlink = (args) => JSON.parse(JSON.stringify(args));
 const format = require('../lib/format');
 const ObjectId = require('mongodb').ObjectId;
+const ErrorResponse = require('../lib/error-response');
+
+function hasLookupRole(result) {
+	return Array.isArray(result) && result.length > 0 && result[0] != null && typeof result[0].role !== 'undefined';
+}
+
+function missingLookupRoleError(message) {
+	return ErrorResponse.applyStatus(undefined, 403, message || 'App not found or you do not have a role on this app');
+}
 
 var module = function () {
 	var dalApps = {
@@ -2069,7 +2078,9 @@ var module = function () {
 				.then(result => {
 					var deferred = Q.defer();
 
-					if (args.req.body.id == args.req.body.header.userId && result[0].role == 5) {
+					if (!hasLookupRole(result)) {
+						deferred.reject(missingLookupRoleError());
+					} else if (args.req.body.id == args.req.body.header.userId && result[0].role == 5) {
 						deferred.reject({
 							code: 503,
 							message: 'An owner may not be unsubscribed!'
@@ -4252,10 +4263,16 @@ var module = function () {
 			db.call({
 				'params': params,
 				'operation': 'aggregate',
-				'collection': 'tblApps'
+				'collection': 'tblApps',
+				'allowNoRecordsFound': true
 			})
 				.then(result => {
 					var deferred = Q.defer();
+
+					if (!hasLookupRole(result)) {
+						deferred.reject(missingLookupRoleError());
+						return deferred.promise;
+					}
 
 					var params = {};
 
@@ -4344,6 +4361,11 @@ var module = function () {
 					args.result = result;
 					deferred.resolve(args);
 				}, error => {
+					if (error && error.error && error.error.code >= 400 && error.error.code < 500) {
+						tools.log('error', 'error in dalUsers.list', error, { reqBody: args?.req?.body, reqAuthorization: args?.req?.authorization }, { params: args?.params });
+						deferred.reject(error);
+						return;
+					}
 					var err = tools.log('error', 'error in dalUsers.list', error, { reqBody: args?.req?.body, reqAuthorization: args?.req?.authorization }, { params: args?.params });
 					deferred.reject(err);
 				});
@@ -7293,7 +7315,9 @@ var module = function () {
 				.then(result => {
 					var deferred = Q.defer();
 
-					if (args.req.body.id == args.req.body.header.userId && result[0].role == 5) {
+					if (!hasLookupRole(result)) {
+						deferred.reject(missingLookupRoleError('Group not found or you do not have a role on this group'));
+					} else if (args.req.body.id == args.req.body.header.userId && result[0].role == 5) {
 						deferred.reject({
 							code: 503,
 							message: 'An owner may not be unsubscribed!'
@@ -9949,7 +9973,9 @@ var module = function () {
 				.then(result => {
 					var deferred = Q.defer();
 
-					if (args.req.body.id == args.req.body.header.userId && result[0].role == 5) {
+					if (!hasLookupRole(result)) {
+						deferred.reject(missingLookupRoleError('Token not found or you do not have a role on this token'));
+					} else if (args.req.body.id == args.req.body.header.userId && result[0].role == 5) {
 						deferred.reject({
 							code: 503,
 							message: 'An owner may not be unsubscribed!'
